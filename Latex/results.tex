@@ -1,0 +1,101 @@
+The training loop completed four epochs in about 13 minutes on the CPU.
+All epoch means were finite. Table~\ref{tab:training} and
+Figure~\ref{fig:training} summarize the run. The total generator objective
+fell from 8.405 to 6.449, and the unweighted cycle and identity losses
+also fell. The adversarial part increased early and then remained near
+0.92. A falling total can therefore be explained largely by easier
+reconstruction and identity passes. It cannot certify that translated
+faces look more like drawings or that a good adversarial balance was
+reached.
+
+\begin{table}[H]
+\centering
+\caption{Mean training losses by epoch. Cycle and identity columns are unweighted.}
+\label{tab:training}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+Epoch & $\mathcal L_{GF}$ & $\mathcal L_{D_A}$ & $\mathcal L_{D_B}$ & Adversarial & Cycle $L_1$ & Identity $L_1$ \\
+\midrule
+1 & 8.405 & 0.222 & 0.199 & 0.840 & 0.517 & 0.479 \\
+2 & 7.420 & 0.186 & 0.163 & 0.924 & 0.446 & 0.408 \\
+3 & 7.049 & 0.181 & 0.167 & 0.929 & 0.419 & 0.386 \\
+4 & 6.449 & 0.163 & 0.152 & 0.921 & 0.375 & 0.356 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}
+\centering
+\includegraphics[width=0.93\textwidth]{training_losses.png}
+\caption{Loss traces over the four training epochs.}
+\label{fig:training}
+\end{figure}
+
+I drew ten distinct photos from sorted \texttt{testA} with seed 17 before
+running inference. The final generator produced ten different tensors at
+$128\times128$. I inspected every output beside the resized input
+(Figure~\ref{fig:heldout}). The exact file names and the code used to
+select them are in the notebook.
+
+\clearpage
+\begin{figure}
+\centering
+\includegraphics[width=\textwidth,height=0.84\textheight]{heldout_comparisons.jpg}
+\caption{The ten held-out photographs and their generated translations.
+Each photo appears immediately to the left of its output.}
+\label{fig:heldout}
+\end{figure}
+\clearpage
+
+\begin{table}[H]
+\centering
+\small
+\caption{Visual observations for the ten held-out photographs.}
+\label{tab:ratings}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Pair & Observation \\
+\midrule
+01 & Partly stylized. The near-frontal pose and raised hand remain. The red cast from the hand spreads into the cheek and one eye is hard to read. \\
+02 & Partly stylized. The tilt, smile and long hair survive. The teeth merge into a bright patch and blue-green texture appears around the hair. \\
+03 & Clearly stylized eyes and simplified skin. The face outline holds, but strong light and the grid obscure the nose and the original smile. \\
+04 & Weak stylization. The glasses and hand remain recognizable. The pink cast around the mouth and rough lens texture obscure some of the expression. \\
+05 & Partly stylized. The turned pose and smile survive. Cabinet lines and the phone remain visible, and the hand and teeth lose detail. \\
+06 & Clearly stylized eyes and flatter skin. Side-swept hair and the faint smile remain, but the mouth edges and jaw are soft. \\
+07 & Partly stylized. The sunglasses remain recognizable and the lips are still red. The frames and lip outline become irregular. \\
+08 & Strong stylization. The tilt and dark hair survive. The eyes grow larger and the mouth is reduced to a small line, changing the expression. \\
+09 & Weak stylization. The face is still turned to the side, but the dim input yields smeared eyes and a mouth that blends into the cheek texture. \\
+10 & Clearly stylized eyes and a preserved frontal outline. The grayscale input acquires green and reddish tones, and the lips become less defined. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The clearest anime cues were the enlarged, darker eyes in 03, 06, 08 and
+10, together with flatter skin. Head tilt and hair placement often held
+up better than teeth, expression and small contours. Accessories were
+still visible in 04 and 07. The hand in 01, the busy indoor background in
+05 and the dim side-glance in 09 show how details outside the simplest
+frontal crops can interfere with the translation. Shapes and backgrounds
+vary across the outputs, although distinct outputs alone do not rule out
+the loss of style diversity.
+
+The regular grid over skin and background is the most persistent
+artifact. Uneven overlap in transposed convolution is one plausible
+cause. I would test interpolation followed by a stride-one convolution
+with the same training budget before assigning a cause to the grid. The
+second problem is local geometry, including blurred mouths and enlarged
+or poorly aligned eyes. A cross-domain landmark or contour constraint
+could help, provided its features are reliable on anime images.
+Longer training may refine outlines while the game remains stable. It
+could also amplify grid artifacts or overfit the small target domain,
+so held-out visual inspection would still be needed.
+
+The results show partial translation on the alternate data. Pose and
+some anime cues are visible, with insufficient consistency for a
+convincing clean drawing across the ten examples. Photo-to-output
+PSNR or SSIM would reward resemblance to photographs even when a style
+change is intended. FID and KID would need a larger sample and features
+appropriate to drawings. The run is a single-seed, four-epoch
+assessment on the alternate data, so it leaves performance on the
+assigned Face2Anime set open.

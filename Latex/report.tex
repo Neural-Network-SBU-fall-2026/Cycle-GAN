@@ -1,0 +1,375 @@
+\documentclass[a4paper,11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=22mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,array,tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{TitleBlue}{HTML}{16324F}
+\definecolor{UniversityTeal}{HTML}{007F82}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=UniversityTeal,
+    citecolor=UniversityTeal,
+    urlcolor=UniversityTeal,
+    pdftitle={Real Face to Anime Face with CycleGAN},
+    pdfauthor={Sajjad Ranjbar Yazdi},
+    pdfsubject={Neural Networks, Fall 2026, Dr. Kheradpisheh},
+    pdfkeywords={CycleGAN, unpaired translation, anime faces}
+}
+\graphicspath{{figures/}}
+\setkeys{Gin}{keepaspectratio}
+\floatplacement{figure}{H}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\setlength{\emergencystretch}{2em}
+\captionsetup{font=normalsize,labelfont=normalfont}
+\captionsetup[table]{position=top,skip=6pt}
+
+\newcommand{\studentname}{Sajjad Ranjbar Yazdi}
+\newcommand{\studentid}{405522012}
+\newcommand{\instructorname}{Dr. Kheradpisheh}
+\newcommand{\reporttitle}{Real Face to Anime Face}
+\newcommand{\reportsubtitle}{Unpaired image translation with CycleGAN}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small \studentname\quad /\quad \studentid}
+\fancyhead[R]{\small Real Face to Anime Face}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\begin{document}
+\hypersetup{pageanchor=false}
+
+\begin{titlepage}
+\thispagestyle{empty}
+\vspace*{1.735cm}
+{\large
+\textcolor{UniversityTeal}{SHAHID BEHESHTI UNIVERSITY}\par
+Faculty of Mathematical Sciences\par
+Computer Science\par
+}
+
+\vspace{2.6cm}
+{\Huge\bfseries\color{TitleBlue}\reporttitle\par}
+\vspace{0.5cm}
+{\LARGE\reportsubtitle\par}
+\vspace{1.6cm}
+{\large Neural Networks\quad |\quad Fall 2026\par}
+
+\vfill
+\begin{tabular}{@{}>{\bfseries}ll@{}}
+Student & \studentname \\[4pt]
+Student ID & \studentid \\[4pt]
+Instructor & \instructorname \\[4pt]
+Experiment platform & PyTorch on CPU with three threads \\[4pt]
+Date & 30 November 2026
+\end{tabular}
+\vspace*{1.42cm}
+\end{titlepage}
+
+\pagenumbering{arabic}
+\hypersetup{pageanchor=true}
+\section*{Abstract}
+
+I trained a CycleGAN to translate portrait photographs into anime-style
+faces without paired targets. The executed run used Tri Le's alternate face
+archive because the assigned AniGAN archive could not be downloaded. Each
+direction used a six-block residual generator and a 70-by-70 PatchGAN
+discriminator. The small CPU model trained for four epochs at 128 by 128
+pixels and batch size one. I evaluated its final checkpoint on ten
+preselected test photographs. The translations often retained head tilt
+and broad hair shape, and some developed larger outlined eyes. A recurring
+grid and distortions around the eyes and mouth kept the outputs from
+looking like clean drawings. The results describe the alternate archive
+and this training budget.
+
+\section{Experimental question and data}
+
+Can a network learn the visual conventions of a drawn face while retaining
+enough of an unseen photograph to keep the pose and expression recognizable?
+The source domain $A$ is made up of photographs. The target domain $B$
+contains anime face crops. Training needs examples from each domain
+independently. There is no matched illustration for any input photograph.
+
+The assignment specifies Face2Anime from Li et al.\ \cite{anigan}, with
+8,000 training and 898 test images in each domain. The AniGAN repository
+links the full archive through Google Drive, which returned HTTP 403 through
+the environment proxy. I ran the experiment with the archive checked into
+Le's project at revision
+\texttt{00a33a8aae980fc523ce778990d9f376b07cbefc}~\cite{learchive}.
+The notebook records and verifies its SHA-256. The alternate archive has
+different counts and a different native resolution from the assigned data.
+The notebook has a separate profile for the full Face2Anime ZIP.
+
+\begin{table}[H]
+\centering
+\caption{Decoded images in the executed experiment.}
+\begin{tabular}{@{}llrrl@{}}
+\toprule
+Domain & Content & Train & Test & Original size and mode \\
+\midrule
+$A$ & Photographs & 752 & 99 & $256\times256$, RGB \\
+$B$ & Anime drawings & 708 & 100 & $256\times256$, RGB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Every image decoded successfully. Comparing exact decoded RGB pixels
+found no shared images across the train/test boundary within either
+domain. This check does not establish that near-duplicates or different
+photographs of the same person are absent. The supplied split was kept
+intact. The training loader used only \texttt{trainA} and \texttt{trainB}.
+
+\begin{figure}
+\centering
+\includegraphics[width=0.92\textwidth]{training_examples.jpg}
+\caption{Five photographs and five drawings sampled from the training
+splits with seed 7. Captions show the native image dimensions.}
+\end{figure}
+
+Both rows have centered faces and comparable arrangements of eyes, nose
+and mouth. Hair often contributes strongly to the silhouette. In the
+photos, gradients and individual strands make skin and hair more
+textured. The drawings often emphasize the eye outlines and group hair
+or skin into flatter color regions. Such correlations are useful
+training signals, although a photograph can have several equally
+reasonable anime interpretations.
+
+\section{Architecture and optimization}
+
+The photo-to-anime generator $G$ maps $A\to B$. Its partner $F$ maps
+$B\to A$. Each generator starts with a $7\times7$ convolution and two
+downsampling stages, applies six residual blocks, then restores the
+spatial resolution with two transposed convolutions. Reflection padding,
+instance normalization and a final $\tanh$ follow the usual CycleGAN
+structure~\cite{cyclegan,reference}. Each generator has 494,083 trainable
+parameters at base width 16. Each discriminator has 175,089 and produces
+a grid of scores with $70\times70$ receptive fields. Patch scores let the
+networks model local style cues at modest cost. Global face geometry is
+only indirectly constrained by their overlapping receptive fields and the
+generator and cycle terms.
+
+For $a\sim p_A$ and $b\sim p_B$ I used least-squares adversarial
+losses~\cite{lsgan}. The two discriminator objectives have the same form.
+For domain $B$ that form is
+\[
+  \mathcal L_{D_B}
+  = \tfrac12\mathbb E_b[(D_B(b)-1)^2]
+  + \tfrac12\mathbb E_a[D_B(G(a))^2],
+\]
+where the squares are averaged over the score grid, and generated samples
+may come from the replay buffer during discriminator updates. The joint
+generator objective is
+\begin{align*}
+\mathcal L_{GF}
+ &= \mathbb E_a[(D_B(G(a))-1)^2]
+  + \mathbb E_b[(D_A(F(b))-1)^2]
+  + 10\mathcal L_{\rm cyc}+5\mathcal L_{\rm id},\\
+\mathcal L_{\rm cyc}
+ &= \mathbb E_a\|F(G(a))-a\|_1+\mathbb E_b\|G(F(b))-b\|_1,\\
+\mathcal L_{\rm id}
+ &= \mathbb E_b\|G(b)-b\|_1+\mathbb E_a\|F(a)-a\|_1.
+\end{align*}
+Each $L_1$ term is a mean over image elements. The cycle favors recoverable
+input information, while identity regularization penalizes changing
+samples already in the target domain. Neither term explicitly matches
+landmarks or measures identity.
+
+All inputs were converted to RGB and resized to $128\times128$. I used a
+random horizontal flip during training and mapped pixels to $[-1,1]$ in
+both training and inference. Each epoch sampled 708 images per domain
+without replacement and shuffled the two lists independently. The
+remaining $A$ images could be sampled in later epochs. Both optimizers were
+Adam with $\beta_1=0.5$, $\beta_2=0.999$ and initial learning rate
+$2\times10^{-4}$. The final epoch used $10^{-4}$. A buffer of 50 generated
+images per domain diversified the discriminator inputs. The run used one minibatch per optimizer step, seed
+42, four epochs and 2,832 update rounds. I used the final checkpoint,
+without choosing it on the test set.
+
+\section{Training output and held-out assessment}
+\input{results.tex}
+
+\section{Function approximation and distribution learning}
+
+In supervised function approximation, observations are pairs $(x_i,y_i)$
+and the objective compares $f(x_i)$ to its observed target $y_i$. A
+squared-error predictor estimates the conditional mean where that mean
+exists. When several styles fit a photo, averaging styles can wash out the
+very edges that make the result look drawn. Here there is no $y_i$ at all
+for an individual photo.
+
+A generative objective asks whether generated samples have the statistical
+properties of a target population. Given the photo distribution $p_A$, the
+mapping produces the pushforward $G_{\#}p_A$. The adversary tests samples
+from this pushforward against samples from $p_B$. This still requires
+approximating a function. The difference is what the loss identifies. Many
+maps can send $p_A$ to the same $p_B$, including maps that swap the meanings
+of different expressions. Cycle consistency discourages an entire set of
+sources mapping to a single target because the inverse could not recover
+them. It still leaves multiple invertible assignments, so it does not
+by itself identify the desired translation.
+
+\section{Could a VAE perform this task?}
+
+A conditional VAE could model a family of illustrations for one photo. On
+paired data one could learn a decoder $p_\theta(b\mid a,z)$ and an encoder
+$q_\phi(z\mid a,b)$ with conditional evidence lower bound
+\[
+  \mathbb E_{q_\phi}\!\left[\log p_\theta(b\mid a,z)\right]
+  -D_{\mathrm{KL}}\!\left(q_\phi(z\mid a,b)\,\|\,p(z\mid a)\right).
+\]
+At inference, $z$ could control drawing style while the photo supplies
+content. The reconstruction term in that form requires paired
+observations. Training a photo VAE and an anime VAE separately would not
+align their latents. Permuting the latent coordinates of one VAE and
+compensating in its decoder preserves its reconstruction and isotropic
+prior while changing the coordinate alignment across domains.
+
+For unpaired translation, an alternative is a shared content encoder with
+domain-specific decoders and a separate style variable, trained with
+within-domain reconstruction plus cross-domain latent consistency. One can
+use landmarks or features as extra supervision, or add an adversarial loss
+against real anime crops. A plain Gaussian pixel likelihood can favor
+smooth averages, and strong KL pressure can make the decoder ignore the
+style variable. Sampling styles helps only if the learned latent carries
+style information and the cross-domain constraints preserve the face.
+The VAE framework is therefore applicable with additional alignment or
+conditional structure~\cite{vae}.
+
+\section{Why an adversary, and what happens in image space?}
+
+A GAN supplies a learned target-domain test. Fixed pixel losses require
+some notion of a corresponding target. With unpaired photos and drawings,
+a discriminator can instead learn that certain patterns of shading,
+outlines and textures occur in the target population and give corrective
+gradients where the current generator falls short. An adversary is
+one way to obtain that signal. Other distribution-matching objectives
+can also provide it. CycleGAN adds a reverse map and the reconstruction
+constraint so the target-domain signal does not do all the work alone.
+
+A $128\times128$ RGB image is a point in a 49,152-dimensional cube. Natural
+faces and drawings concentrate in structured parts of that cube because
+pixels covary with pose, shape, lighting and style. For a fixed generator,
+its outputs occupy a learned subset. The discriminator scores points
+or, in this implementation, overlapping patches in their own smaller
+spaces. Its gradient with respect to an output image indicates how
+local changes alter its score. Backpropagating that gradient through the
+generator updates its parameters and moves future outputs as a group.
+Training therefore changes where the generated distribution concentrates.
+It does not send each training face to a predetermined point.
+
+In the original logistic GAN and with equal real/fake priors, the optimal
+unrestricted discriminator is
+$D^*(x)=p_{\rm data}(x)/(p_{\rm data}(x)+p_g(x))$ wherever the denominator
+is positive~\cite{gan}. Substituting it into the original minimax
+objective gives $-\log 4 + 2\,\mathrm{JS}(p_{\rm data}\,\|\,p_g)$.
+When the two distributions agree, $D^*$ returns one half on the shared
+support. If the two supports barely overlap, classification may be easy
+while its gradients give poor directions for moving generated examples
+toward real ones. In finite models a few convincing output regions can
+also attract many inputs, causing mode collapse. In CycleGAN, the two
+adversaries move the marginals toward their respective targets, while
+the inverse-pass penalty constrains what must remain recoverable.
+
+\section{Early DLSS and a cheaper translation pipeline}
+
+NVIDIA's 2018 Turing white paper describes original DLSS as learning from
+lower-sample rendered inputs and high-quality supersampled references.
+The 2020 description of DLSS 2.0 explicitly discusses temporal feedback
+and a general trained network~\cite{turing,dlss2}. Those disclosures
+support a supervised image reconstruction description. They do not
+establish that an adversarial loss appeared in the original training
+objective. Descriptions of a generative image model or a later DLSS
+feature are insufficient to infer what DLSS 1.0 optimized.
+
+The useful idea here is to move the expensive translation to a lower
+resolution. Train CycleGAN at $64\times64$ and apply a lightweight anime
+super-resolution network to its outputs. Drawings from \texttt{trainB}
+supply supervised pairs for that second stage. Downsample an original
+$128\times128$ drawing to $64\times64$ and train the upsampler to recover
+the original with a pixel and possibly an edge or perceptual loss. A
+small adversarial term could be tested as a separate choice for sharper
+line work. Two-dimensional feature maps at half the width and height
+have one quarter as many spatial sites, which reduces activation storage
+and much of the convolution work in the translation stage. The upsampler
+adds its own cost and may amplify or hallucinate an incorrect eye or
+hairline. I would compare end-to-end latency and matched-size held-out
+grids against direct $128\times128$ CycleGAN and a bicubic-upsampled
+baseline. Temporal feedback is unnecessary for independently translated
+still images. This proposed reduction was not part of the measured run.
+
+\section{Scores and adversarial learning}
+
+For a smooth, positive density $p$ over image coordinates, the score is
+$s_p(x)=\nabla_x\log p(x)$. It points toward a local increase in log
+density and removes any constant log normalizer. Classical score
+matching fits a field $s_\theta$ to $s_p$ in expected squared norm. Under
+suitable boundary and smoothness assumptions, integration by parts
+writes the objective, up to a constant independent of $\theta$, as
+\[
+  \mathbb E_{x\sim p}
+  \left[\tfrac12\|s_\theta(x)\|_2^2
+  +\nabla_x\!\cdot s_\theta(x)\right].
+\]
+The data score does not have to be known for this form~\cite{score}. With
+near-singular image distributions, a practical alternative is denoising
+score matching on noise-smoothed data.
+
+Taking the input gradient of the optimal logistic discriminator's logit
+on common positive support gives
+\[
+   \nabla_x\operatorname{logit}D^*(x)
+   = \nabla_x\log p_{\rm data}(x)-\nabla_x\log p_g(x)
+   = s_{\rm data}(x)-s_g(x).
+\]
+This is a formal connection through a density-ratio estimate. It is the
+difference of two scores. A finite GAN discriminator may be far from
+optimal, and the least-squares PatchGAN used here does not return the
+logistic $D^*$ from this calculation. CycleGAN backpropagates an
+adversarial sample loss through a generator and also differentiates the
+cycle and identity terms. That training objective does not explicitly
+fit a full-image score field.
+
+\begin{thebibliography}{99}
+\bibitem{cyclegan} J.-Y. Zhu, T. Park, P. Isola, and A. A. Efros.
+  Unpaired Image-to-Image Translation using Cycle-Consistent Adversarial
+  Networks. ICCV, 2017. \url{https://arxiv.org/abs/1703.10593}
+\bibitem{reference} J.-Y. Zhu and contributors.
+  PyTorch implementation of CycleGAN and pix2pix.
+  \url{https://github.com/junyanz/pytorch-CycleGAN-and-pix2pix}
+\bibitem{anigan} B. Li et al. AniGAN: Style-Guided Generative Adversarial
+  Networks for Unsupervised Anime Face Generation, 2021.
+  \url{https://github.com/bing-li-ai/AniGAN}
+\bibitem{learchive} T. Le. Face2Anime using CycleGAN. Alternate research
+  archive used for the executed run.
+  \url{https://github.com/lmtri1998/Face2Anime-using-CycleGAN/tree/00a33a8aae980fc523ce778990d9f376b07cbefc/datasets}
+\bibitem{lsgan} X. Mao et al. Least Squares Generative Adversarial
+  Networks. ICCV, 2017. \url{https://arxiv.org/abs/1611.04076}
+\bibitem{vae} D. P. Kingma and M. Welling. Auto-Encoding Variational
+  Bayes. ICLR, 2014. \url{https://arxiv.org/abs/1312.6114}
+\bibitem{gan} I. Goodfellow et al. Generative Adversarial Nets.
+  NeurIPS, 2014. \url{https://arxiv.org/abs/1406.2661}
+\bibitem{turing} NVIDIA. NVIDIA Turing GPU Architecture Whitepaper, 2018.
+  \url{https://images.nvidia.com/aem-dam/en-zz/Solutions/design-visualization/technologies/turing-architecture/NVIDIA-Turing-Architecture-Whitepaper.pdf}
+\bibitem{dlss2} NVIDIA. NVIDIA DLSS 2.0: A Big Leap in AI Rendering,
+  March 2020. \url{https://www.nvidia.com/en-us/geforce/news/dlss-2-0-ai-rendering/}
+\bibitem{score} A. Hyv\"arinen. Estimation of Non-Normalized
+  Statistical Models by Score Matching. JMLR 6, 695--709, 2005.
+  \url{https://www.jmlr.org/papers/v6/hyvarinen05a.html}
+\end{thebibliography}
+
+\end{document}
