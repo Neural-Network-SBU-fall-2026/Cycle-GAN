@@ -101,6 +101,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile',choices=('smoke','full'),default='smoke')
     parser.add_argument('--epochs',type=int,default=1)
+    parser.add_argument('--timeout-seconds',type=int,help='Remote run limit; defaults to 1800 for smoke and 7200 for full')
     parser.add_argument('--prepare-only',action='store_true')
     parser.add_argument('--check',action='store_true',help='Test actual network and authenticated account access')
     parser.add_argument('--owner')
@@ -108,6 +109,8 @@ def main():
     parser.add_argument('--resume-kernel')
     parser.add_argument('--directory',type=Path)
     args=parser.parse_args()
+    if args.timeout_seconds is not None and args.timeout_seconds < 1:
+        parser.error('--timeout-seconds must be positive')
     if args.check:
         api=connect()
         print('Authenticated Kaggle access confirmed for',api.get_config_value('username'))
@@ -124,7 +127,8 @@ def main():
     metadata=prepare(owner,args.profile,directory,args.slug,args.resume_kernel,args.epochs)
     print(f'Prepared private GPU run {metadata["id"]} in {directory}')
     if api is not None:
-        response=api.kernels_push(str(directory),timeout='39600')
+        timeout=args.timeout_seconds or (1800 if args.profile == 'smoke' else 7200)
+        response=api.kernels_push(str(directory),timeout=str(timeout))
         if getattr(response,'error',None):
             raise RuntimeError(response.error)
         print(f'Submitted https://www.kaggle.com/code/{metadata["id"]}')
