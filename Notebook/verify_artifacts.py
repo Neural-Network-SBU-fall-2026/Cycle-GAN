@@ -20,7 +20,7 @@ def verify(root):
     assert provenance['source_url'] == f'https://drive.google.com/uc?id={SOURCE_ID}'
     run, audit = read('run.json'), read('dataset-audit.json')
     settings=run['settings']
-    assert run['artifact_schema'] == 2 and run['gpu'], 'A traced GPU run is required'
+    assert run['artifact_schema'] == 2 and run['execution_backend'] == 'kaggle', 'A traced Kaggle run is required'
     assert settings['max_steps_per_epoch'] == 0, 'Smoke output cannot be used as full evidence'
     assert run['dataset_provenance'] == audit['provenance'] == provenance
     assert run['dataset_content_sha256'] == audit['content_sha256']

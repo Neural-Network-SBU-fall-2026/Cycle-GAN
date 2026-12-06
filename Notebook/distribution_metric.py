@@ -8,7 +8,7 @@ from PIL import Image, ImageOps
 import torch
 from torch_fidelity.feature_extractor_inceptionv3 import FeatureExtractorInceptionV3, URL_INCEPTION_V3
 
-from cyclegan import generator, image_files, image_transform, inspect_data, dataset_provenance, sha256_file
+from cyclegan import generator, image_files, image_transform, inspect_data, dataset_provenance, sha256_file, cpu_threads
 
 
 def image_batches(paths, size, batch_size):
@@ -71,9 +71,10 @@ def main():
     args = parser.parse_args()
     if args.checkpoint and not args.out:
         parser.error("--out is required with --checkpoint")
-    if not Path("/kaggle/working").is_dir() or not torch.cuda.is_available():
-        raise RuntimeError("Run distribution evaluation on the Kaggle GPU")
-    device = torch.device("cuda")
+    if not Path("/kaggle/working").is_dir():
+        raise RuntimeError("Run distribution evaluation on Kaggle")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    torch.set_num_threads(cpu_threads())
     args.cache.mkdir(parents=True, exist_ok=True)
     state_path = args.cache / "weights-inception-2015-12-05-6726825d.pth"
     if not state_path.exists():

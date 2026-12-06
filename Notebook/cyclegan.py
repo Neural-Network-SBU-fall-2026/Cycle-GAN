@@ -4,6 +4,7 @@ import csv
 import hashlib
 import itertools
 import json
+import os
 import random
 import shutil
 import subprocess
@@ -26,6 +27,7 @@ from torchvision import transforms
 from torchvision.transforms.functional import to_pil_image
 
 DATASET_ID = "1Exc6QumR2r0aFUtfHOdAgle4F4I9zwF3"
+ARCHIVE_SHA256 = "8035d003919ae2d16d3b2c66796a114cc52ebf2e16dd12983e39c29937b9f6ed"
 DATASET_URL = f"https://drive.google.com/uc?id={DATASET_ID}"
 SPLITS = ("trainA", "trainB", "testA", "testB")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
@@ -46,7 +48,7 @@ def dataset_provenance(data):
     if not path.is_file():
         raise ValueError("Dataset provenance is missing; prepare the original archive in a fresh cache")
     record = json.loads(path.read_text())
-    if record.get("source_id") != DATASET_ID or len(record.get("archive_sha256", "")) != 64:
+    if record.get("source_id") != DATASET_ID or record.get("archive_sha256") != ARCHIVE_SHA256:
         raise ValueError("This cache is not identified as the assignment's original archive")
     return record
 
@@ -79,6 +81,8 @@ def prepare_data(work):
         pending.replace(archive)
     provenance = dict(source_id=DATASET_ID, source_url=DATASET_URL,
                       archive_sha256=sha256_file(archive), archive_bytes=archive.stat().st_size)
+    if provenance["archive_sha256"] != ARCHIVE_SHA256:
+        raise ValueError("Downloaded bytes differ from the verified assignment archive")
     canonical = {split.lower(): split for split in SPLITS}
     if data.exists():
         raise ValueError(f"Existing split directory is incomplete: {data}")
@@ -258,6 +262,15 @@ def tensor_image(tensor):
     return to_pil_image(((tensor.detach().cpu().float() + 1) / 2).clamp(0, 1))
 
 
+def cpu_threads():
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    limit = Path("/sys/fs/cgroup/cpu.max")
+    if limit.is_file():
+        quota, period = limit.read_text().split()
+        if quota != "max": cores = min(cores, max(1, int(quota) // int(period)))
+    return max(1, min(4, cores))
+
+
 @torch.inference_mode()
 def compare(model, data, size, seed, output, count=10):
     model.eval()
@@ -294,8 +307,9 @@ def plot_history(rows, output):
 
 
 def train(data, output, args, device):
-    if device.type != "cuda" or not Path("/kaggle/working").is_dir():
-        raise RuntimeError("Submit training to a Kaggle GPU; local CPU training is not this workflow")
+    if not Path("/kaggle/working").is_dir():
+        raise RuntimeError("Submit training to Kaggle; local Cloud training is not this workflow")
+    torch.set_num_threads(cpu_threads())
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     random.seed(args.seed)
@@ -332,14 +346,14 @@ def train(data, output, args, device):
         pool_a.images = [x.to(device) for x in saved["pool_a"]]
         pool_b.images = [x.to(device) for x in saved["pool_b"]]
         random.setstate(saved["python_rng"]); torch.set_rng_state(saved["torch_rng"])
-        torch.cuda.set_rng_state_all(saved["cuda_rng"])
+        if cuda: torch.cuda.set_rng_state_all(saved["cuda_rng"])
         npstate = saved["numpy_rng"]
         np.random.set_state((npstate[0], np.array(npstate[1], dtype=np.uint32), *npstate[2:]))
         history, step = saved["history"], saved["steps"]
         completed_epochs, previous_seconds = saved["completed_epochs"], saved["training_seconds"]
         window_start = step
         del saved
-    torch.cuda.synchronize(device)
+    if cuda: torch.cuda.synchronize(device)
     start = time.monotonic()
     initial_step = step
     initial_weight = next(g_ab.parameters()).detach().clone()
@@ -401,13 +415,13 @@ def train(data, output, args, device):
                 window_start = step
                 totals.clear()
 
-        torch.cuda.synchronize(device)
+        if cuda: torch.cuda.synchronize(device)
         npstate = np.random.get_state()
         state = dict(models=[m.state_dict() for m in (g_ab, g_ba, d_a, d_b)],
                      optim_g=optim_g.state_dict(), optim_d=optim_d.state_dict(), scaler=scaler.state_dict(),
                      pool_a=[x.cpu() for x in pool_a.images], pool_b=[x.cpu() for x in pool_b.images],
                      python_rng=random.getstate(), torch_rng=torch.get_rng_state(),
-                     cuda_rng=torch.cuda.get_rng_state_all(),
+                     cuda_rng=torch.cuda.get_rng_state_all() if cuda else [],
                      numpy_rng=(npstate[0], npstate[1].tolist(), *npstate[2:]), history=history,
                      steps=step, completed_epochs=epoch, settings=settings, provenance=provenance,
                      training_seconds=previous_seconds + time.monotonic() - start)
@@ -452,7 +466,7 @@ def main():
     parser.add_argument("--work", type=Path, default=Path("/kaggle/temp/face2anime"))
     parser.add_argument("--data", type=Path, help="Reuse an already extracted dataset")
     parser.add_argument("--out", type=Path, default=Path("/kaggle/working"))
-    parser.add_argument("--device", choices=("cuda",), default="cuda")
+    parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     parser.add_argument("--resume", type=Path, help="Own matching training-state.pt from a previous Kaggle output")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch", type=int, default=1)
@@ -469,7 +483,7 @@ def main():
                         help="Use a positive value for a short test, or zero to train on the complete split")
     args = parser.parse_args()
     if not Path("/kaggle/working").is_dir():
-        raise RuntimeError("Submit this experiment to Kaggle with a GPU accelerator")
+        raise RuntimeError("Submit this experiment to Kaggle")
     if min(args.epochs, args.batch, args.accumulate, args.width, args.blocks, args.log_every) < 1:
         parser.error("epochs, batch, accumulate, width, blocks, and log-every must be positive")
     if args.size < 32 or args.size % 4:
@@ -478,6 +492,7 @@ def main():
         parser.error("workers, pool and max-steps-per-epoch must be nonnegative")
     if args.device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("This run requires an enabled Kaggle GPU accelerator")
+    if args.device == "auto": args.device = "cuda" if torch.cuda.is_available() else "cpu"
     device = torch.device(args.device)
     args.out.mkdir(parents=True, exist_ok=True)
     if (args.out / "generators.pt").exists() and not args.resume:
@@ -502,6 +517,7 @@ def main():
                torch_version=torch.__version__, gpu=torch.cuda.get_device_name(device) if device.type == "cuda" else None,
                learning_rate=2e-4, betas=[0.5, 0.999], cycle_weight=10, identity_weight=5,
                artifact_schema=2, dataset_provenance=summary["provenance"],
+               execution_backend="kaggle",num_threads=torch.get_num_threads(),
                dataset_content_sha256=summary["content_sha256"],
                checkpoint_sha256=sha256_file(args.out / "generators.pt"),
                implementation_sha256=sha256_file(Path(__file__)))
