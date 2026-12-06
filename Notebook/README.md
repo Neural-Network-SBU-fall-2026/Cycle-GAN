@@ -20,6 +20,8 @@ The only image dataset is Drive file `1Exc6QumR2r0aFUtfHOdAgle4F4I9zwF3`.
 There is no fallback archive or re-splitting. The archive's SHA-256, image-content
 fingerprint, decoding failures, dimensions, modes, and byte/pixel train-test
 overlap are checked. Duplicates within training are counted and retained.
+The original archive downloaded through the official Drive endpoint is pinned
+to SHA-256 `8035d003919ae2d16d3b2c66796a114cc52ebf2e16dd12983e39c29937b9f6ed`.
 
 The full profile defaults to one complete epoch, width 32, six residual blocks,
 batch 1, accumulation 1, 128×128 crops, seed 42, Adam at 0.0002 with betas
@@ -60,10 +62,36 @@ To inspect packaging without authentication or GPU execution:
 python submit_kaggle.py --prepare-only --owner YOUR_USERNAME --profile full
 ```
 
-The helper embeds both adjacent Python modules, records their hashes, installs
-missing dependencies on Kaggle, and requests a private GPU notebook with Internet
-enabled. It uploads no credentials. All model training and evaluation in this
-workflow run on the Kaggle GPU.
+The helper embeds both adjacent Python modules, records their hashes, and requests
+a private notebook. `--device auto` prefers CUDA if actually available; `--device
+cuda` requires it, while `--device cpu` explicitly selects CPU on Kaggle. All
+model training and evaluation remain on Kaggle, never on the local Cloud CPU.
+The run record reports the observed device and thread count. Current runtime
+probes found CPU-only PyTorch and no NVIDIA devices despite GPU requests.
+
+The first online smoke run failed because external DNS did not work inside the
+Kaggle runtime. A verified offline input avoids package and data downloads there:
+
+```bash
+python prepare_offline_input.py
+python prepare_offline_input.py --upload
+python submit_kaggle.py --profile smoke --device cpu \
+  --input-dataset YOUR_USERNAME/sbu-face2anime-offline-input/1
+```
+
+The preparation command transfers the exact original ZIP bytes and the official
+evaluation wheel/weights; it does not preprocess images or train a local model.
+The private `.bin` file is the unchanged ZIP, with a pinned hash. The archive,
+wheel, and weights are verified again on Kaggle. Offline mode uses no Internet
+inside the run. Upload requires `www.googleapis.com`; output download requires
+`www.kaggleusercontent.com`, in addition to the API hosts. Both domain additions
+are saved in the environment draft and await runtime application.
+
+After the smoke run passes, use its recorded training time to choose a suitable
+full-run timeout, then run `--profile full` with the same pinned input. A remote
+limit can be set using `--timeout-seconds`; the defaults are 30 minutes for smoke
+and two hours for full. A longer CPU experiment needs a measured budget. Model
+training is not marked complete from a successful connection or submitted job.
 
 Complete-epoch checkpoints include networks, optimizers, mixed-precision scaler,
 replay pools, RNG states, settings, and dataset provenance. To resume the same

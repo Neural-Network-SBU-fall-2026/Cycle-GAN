@@ -1,0 +1,43 @@
+{
+  "account": "sajjadranjbar",
+  "authenticated_access_verified": true,
+  "smoke": {
+    "ref": "sajjadranjbar/face2anime-cyclegan-smoke",
+    "version": 1,
+    "status": "ERROR",
+    "training_started": false,
+    "reason": "Missing torch-fidelity; PyPI DNS fails inside the execution despite Internet requested"
+  },
+  "runtime_probes": [
+    {
+      "ref": "sajjadranjbar/sbu-cyclegan-runtime-probe",
+      "version": 1,
+      "status": "COMPLETE",
+      "torch": "2.11.0+cpu",
+      "cuda_available": false,
+      "external_dns_working": false
+    },
+    {
+      "ref": "sajjadranjbar/sbu-cyclegan-runtime-probe",
+      "version": 2,
+      "status": "COMPLETE",
+      "requested_accelerator": "NvidiaTeslaT4",
+      "image_pinning": "latest",
+      "cuda_available": false,
+      "nvidia_device_files": [],
+      "nvidia_smi_available": false
+    }
+  ],
+  "original_archive": {
+    "source_id": "1Exc6QumR2r0aFUtfHOdAgle4F4I9zwF3",
+    "bytes": 1246684063,
+    "sha256": "8035d003919ae2d16d3b2c66796a114cc52ebf2e16dd12983e39c29937b9f6ed",
+    "download_verified": true
+  },
+  "private_input_created": false,
+  "full_training_completed": false,
+  "remaining_network_destinations": [
+    "www.googleapis.com",
+    "www.kaggleusercontent.com"
+  ]
+}

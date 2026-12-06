@@ -94,18 +94,22 @@ not measurements from a new run performed in this environment.
 This report reviews that notebook's figures, tables, ten comparisons, and the
 two supplied Python files. The generator checkpoint, complete loss CSV, and
 run JSON were not among the supplied files, so the recorded run has not been
-independently reproduced. A new Kaggle connection is currently rejected by the
-environment proxy with CONNECT 403, before account authentication. Its required
-network and secure credential configuration has been saved but is not active
-on the running machine. The revised workflow packages the actual modules for
-a fresh private Kaggle GPU run, with output and dataset provenance checks.
+independently reproduced. Authenticated Kaggle access has now been verified.
+The first smoke run stopped before training because PyPI DNS failed inside its
+runtime. Two completed runtime probes found CPU-only PyTorch and no NVIDIA
+devices despite GPU requests. The exact original archive and verified evaluation
+dependencies are prepared for offline execution. Upload and output transfer
+await the saved network additions for the Google upload and Kaggle file hosts.
+No new full training result is claimed. The revised workflow keeps computation
+on Kaggle and records its actual device, outputs, and provenance.
 
 The figure bytes and source-document hashes are recorded in
 \texttt{Reports/reference-provenance.json}. The source notebook itself reports
 a CPU environment for its local audit/inference cells and separately records
 GPU training with PyTorch 2.11.0+cu130 on a Tesla T4. That record is kept as
-provided; it is not evidence that the present machine has connected to Kaggle.
-The new workflow requires Kaggle GPU execution for training and evaluation.
+provided; it is not evidence of a newly reproduced model. The present account
+connection and runtime probes are separately recorded in the repository's
+execution-status JSON. Training and evaluation remain on Kaggle.
 
 \section{Question and dataset}
 The task is to turn a real photograph into an anime-style face using unpaired
@@ -336,10 +340,13 @@ learning, VAEs, GAN objectives, geometry, DLSS, and score functions.
 
 \section{Reproducing a new Kaggle run}
 The revised notebook imports the two adjacent modules. The submission helper
-embeds their actual source, requests a private GPU notebook with Internet,
+embeds their actual source, requests a private notebook,
 and clears the supplied results and review from the new execution. It does
 not require publishing a training dataset or copying credentials into code.
-A short eight-batch run checks the pipeline before the full pass.
+A short eight-batch run checks the pipeline before the full pass. Offline mode
+attaches the unchanged original archive and verified dependencies, avoiding the
+runtime's unavailable external DNS. GPU availability is checked inside the
+execution; CPU use remains on Kaggle and is reported explicitly.
 
 The downloader records archive identity and hashes, the audit fingerprints
 image content, and the run record hashes its checkpoint and implementation.
@@ -347,7 +354,7 @@ Metric output identifies the same checkpoint and content. Cached Inception
 weights and reference features are also checked. Complete-epoch state allows
 resuming the same settings and archive with networks, optimizers, scaler,
 replay pools, and RNG states. These additions have passed structural checks;
-their GPU execution remains unverified while the Kaggle connection is blocked.
+full model execution remains unverified while offline input transfer is blocked.
 
 The report's supplied reference evidence is therefore useful for analysis,
 but it is not a substitute for a new successful submission, downloaded

@@ -6,11 +6,11 @@
   "modules": {
     "cyclegan.py": {
       "uploaded_sha256": "af6b82b6e54efa499c50af51794d08e9c397b9492955b2527ba18dd5bc3ac9f2",
-      "current_sha256": "dd243cc7dc5d798a153d6fe1d636f260737f5d8b3579bdce8dcbb4147b5305ea"
+      "current_sha256": "921dd0f1540808275dd96098af2d6cebd3d109561ee79b86fd07f6d282e895aa"
     },
     "distribution_metric.py": {
       "uploaded_sha256": "7845f094565e83b647d271a3d6c6f185ce8db883c26b5dc33f8ba829383286f9",
-      "current_sha256": "ec8d5a5eb94f5c7f03ea1305073091d81cace5c49234ff47eb3d049c3de245c1"
+      "current_sha256": "f1850a6ba766f33a97f2ed673baaddfc4a595ee4dfd1846161e0fd7bd4eba8da"
     }
   },
   "figures": {
@@ -30,5 +30,7 @@
   "origin": "User-provided reference execution",
   "checkpoint_supplied": false,
   "independently_reproduced": false,
-  "new_kaggle_run_submitted": false
+  "new_kaggle_run_submitted": true,
+  "kaggle_access_verified": true,
+  "new_training_completed": false
 }
