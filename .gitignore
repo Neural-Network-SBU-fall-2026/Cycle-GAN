@@ -1,0 +1,13 @@
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+.venv/
+.kaggle/
+.kaggle_runs/
+kaggle.json
+access_token*
+*.zip
+*.pt
+*.pth
+Latex/.build/
+results/generated_testA/
