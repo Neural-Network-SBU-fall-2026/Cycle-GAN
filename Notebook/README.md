@@ -41,7 +41,9 @@ kaggle kernels status YOUR_KAGGLE_USERNAME/face2anime-cyclegan-full
 
 The smoke profile performs eight training iterations using this same archive;
 its images and losses are not final experimental evidence. Full training uses
-all training images for 40 planned epochs at 128×128, batch size 1, accumulation
+the full training split for 40 planned epochs without per-epoch truncation. It
+visits domain A once per epoch and samples domain B independently with replacement.
+The settings are 128×128, batch size 1, accumulation
 2, six residual blocks, Adam at 0.0002, cycle weight 10, and identity weight 5.
 The rate remains constant for 20 epochs and then decays linearly. Automatic mixed
 precision and a 50-image replay pool reduce cost and stabilize discriminators.
