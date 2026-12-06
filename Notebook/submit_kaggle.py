@@ -28,8 +28,9 @@ def prepare(owner, profile, directory, slug=None, resume_kernel=None):
             continue
         cell.outputs, cell.execution_count = [], None
         if 'task-1' in cell.metadata.get('tags', []):
-            assert cell.source.count('PROFILE = "full"') == 1
-            cell.source = cell.source.replace('PROFILE = "full"', f'PROFILE = {profile!r}', 1)
+            cell.source, count = re.subn(r'''^PROFILE = ["'](?:full|smoke)["']''',
+                f'PROFILE = {profile!r}', cell.source, flags=re.MULTILINE)
+            assert count == 1, 'Expected one profile parameter in task 1'
         if resume_kernel and 'task-6' in cell.metadata.get('tags', []):
             assert cell.source.count('RESUME_FROM = None') == 1
             cell.source = cell.source.replace('RESUME_FROM = None',
