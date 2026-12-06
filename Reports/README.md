@@ -1,8 +1,14 @@
-# Report status
+# Reports
 
-The PDF is a **draft protocol and theoretical analysis**, using the previous
-assignment's LaTeX page design. It is not a completed experimental submission.
-Kaggle training, executed notebook outputs, ten visual reviews, and the resulting
-experimental discussion remain pending access to the Kaggle API.
+- [Project report](project-report.pdf): data, architecture, reference training
+  curves, all ten supplied held-out comparisons, KID, and limitations.
+- [Separate theory answers](theory-answers.pdf): the seven conceptual prompts.
+- [Reference provenance](reference-provenance.json): hashes of the user-supplied
+  notebook, modules, and embedded figures used in the analysis.
 
-Source: `../Latex/report.tex`; rebuild with `make -C Latex` from the repository root.
+The figures and numerical results come from the supplied reference execution.
+Its checkpoint and complete run output were not supplied. They have not been
+independently reproduced, and no new Kaggle execution is claimed.
+
+Both PDFs use the previous assignment's page design. Rebuild with `make -C Latex`
+from the repository root. Sources are `Latex/report.tex` and `Latex/theory.tex`.

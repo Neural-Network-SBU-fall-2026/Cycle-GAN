@@ -1,0 +1,34 @@
+{
+  "notebook": {
+    "uploaded_name": "cycle gan (1).ipynb",
+    "sha256": "71b23324121f5275ae893d80e7acd54c4c72f4debe43484769436ef6de87bd79"
+  },
+  "modules": {
+    "cyclegan.py": {
+      "uploaded_sha256": "af6b82b6e54efa499c50af51794d08e9c397b9492955b2527ba18dd5bc3ac9f2",
+      "current_sha256": "dd243cc7dc5d798a153d6fe1d636f260737f5d8b3579bdce8dcbb4147b5305ea"
+    },
+    "distribution_metric.py": {
+      "uploaded_sha256": "7845f094565e83b647d271a3d6c6f185ce8db883c26b5dc33f8ba829383286f9",
+      "current_sha256": "ec8d5a5eb94f5c7f03ea1305073091d81cace5c49234ff47eb3d049c3de245c1"
+    }
+  },
+  "figures": {
+    "reference-training-domains.jpg": {
+      "source_cell": 6,
+      "sha256": "cbac6f3cb831e9ef3ac07f27e56fa6c57e16e6e80c61df911e644492b65eed55"
+    },
+    "reference-training-losses.png": {
+      "source_cell": 12,
+      "sha256": "79fff26e45ec75a9d05fba7ca17a1500f2b1aa8751cfc83dabd6a9307b7f2186"
+    },
+    "reference-held-out-comparisons.jpg": {
+      "source_cell": 14,
+      "sha256": "8f39e73a9520ad341edee5918f8a9dbc92bad05ed30db44394ec0afaad3323bd"
+    }
+  },
+  "origin": "User-provided reference execution",
+  "checkpoint_supplied": false,
+  "independently_reproduced": false,
+  "new_kaggle_run_submitted": false
+}

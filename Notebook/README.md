@@ -1,81 +1,88 @@
 # Face2Anime on Kaggle
 
-`cycle gan.ipynb` contains the eleven assignment tasks. It runs only on a Kaggle
-GPU; the Cloud machine prepares and submits the notebook. The original sample
-outputs were cleared, so unexecuted cells cannot be mistaken for new results.
+Open `cycle gan.ipynb`. It follows the supplied reference notebook: short task
+cells import `cyclegan.py`, inspect all four published splits, train two generators
+and discriminators, show ten held-out pairs, and compute the KID baseline and
+translation comparison with `distribution_metric.py`.
 
-The only data source is the assignment's Google Drive file
-`1Exc6QumR2r0aFUtfHOdAgle4F4I9zwF3`. There is no fallback dataset, external
-photograph collection, pretrained generator, or pretrained feature extractor.
-The ZIP is downloaded and checked on Kaggle, with a SHA-256 recorded in the
-outputs. Hidden macOS metadata is excluded, and all four original splits are
-preserved. The full audit checks image decoding, source dimensions, and
-pixel-identical overlap between each domain's training and test splits.
+The saved figures and tables are from the notebook supplied by the user. Their
+origin is recorded in notebook metadata and `Reports/reference-provenance.json`.
+The associated checkpoint and complete run output were not supplied, so these
+results have not been independently reproduced. A new Kaggle submission removes
+the reference outputs and its visual review. It does not relabel them as new results.
 
-Install the submission dependencies in your development environment:
+The user-added `cycle gan_sub.ipynb` is retained as an older alternate copy; the
+submission helper uses `cycle gan.ipynb`.
+
+## Data and experiment
+
+The only image dataset is Drive file `1Exc6QumR2r0aFUtfHOdAgle4F4I9zwF3`.
+There is no fallback archive or re-splitting. The archive's SHA-256, image-content
+fingerprint, decoding failures, dimensions, modes, and byte/pixel train-test
+overlap are checked. Duplicates within training are counted and retained.
+
+The full profile defaults to one complete epoch, width 32, six residual blocks,
+batch 1, accumulation 1, 128×128 crops, seed 42, Adam at 0.0002 with betas
+(0.5, 0.999), cycle weight 10, identity weight 5, and a 50-image replay pool.
+Both domains are independently shuffled and every image is visited once per
+epoch. `--epochs` requests a longer run. The smoke profile uses eight batches
+and omits KID; it is not final model evidence.
+
+KID uses the supplied `torch-fidelity` compatible Inception extractor and an
+unscaled cubic-kernel MMD² estimate. Its fixed pretrained weights are used only
+for evaluation. GAN weights start randomly, and all training and evaluation
+images come from the specified Face2Anime archive. The feature-weight hash and
+cached image-content hash are verified. The reported subset standard deviation
+is variability over subsamples, not a confidence interval.
+
+## Connection and submission
+
+Use the secure `KAGGLE_API_TOKEN` environment binding or an existing official
+Kaggle credential file. Never put tokens in source files or notebook metadata.
+From the activated development environment:
 
 ```bash
-python -m pip install kaggle==2.2.5 nbformat==5.11.1
-```
-
-Use the existing secure `KAGGLE_API_TOKEN` binding or official Kaggle credential
-file. Credentials belong in environment settings, never in notebook cells,
-metadata, Git, or command-line arguments. Network access must permit Kaggle's
-API and output storage. The Kaggle run itself also needs Internet enabled to
-download the exact Drive archive and install `gdown` if absent.
-
-From this directory, prepare a submission without authenticating or running:
-
-```bash
-python submit_kaggle.py --prepare-only --owner YOUR_KAGGLE_USERNAME --profile smoke
-```
-
-Then submit an independent smoke run, inspect its logs, and submit full training:
-
-```bash
+cd Notebook
+python submit_kaggle.py --check
 python submit_kaggle.py --profile smoke
-kaggle kernels status YOUR_KAGGLE_USERNAME/face2anime-cyclegan-smoke
+kaggle kernels status YOUR_USERNAME/face2anime-cyclegan-smoke
 python submit_kaggle.py --profile full
-kaggle kernels status YOUR_KAGGLE_USERNAME/face2anime-cyclegan-full
+kaggle kernels status YOUR_USERNAME/face2anime-cyclegan-full
 ```
 
-The smoke profile performs eight training iterations using this same archive;
-its images and losses are not final experimental evidence. Full training uses
-the full training split for 40 planned epochs without per-epoch truncation. It
-visits domain A once per epoch and samples domain B independently with replacement.
-The settings are 128×128, batch size 1, accumulation
-2, six residual blocks, Adam at 0.0002, cycle weight 10, and identity weight 5.
-The rate remains constant for 20 epochs and then decays linearly. Automatic mixed
-precision and a 50-image replay pool reduce cost and stabilize discriminators.
-Only GPU 0 is used, even if Kaggle assigns more than one GPU. Budget and epoch
-completion are recorded; a stopped schedule is reported as partial.
+Inspect the smoke logs before starting the full run. `--check` makes an actual
+network request and authenticated account read. A staged notebook, a token name,
+or a saved environment draft is not proof of connection.
 
-The training budget is nine hours per session. The notebook checkpoints complete
-epochs, including optimizers, schedulers, replay pools, scaler, and RNG states.
-To continue a partial full run, attach your previous output to a new kernel:
+To inspect packaging without authentication or GPU execution:
 
 ```bash
-python submit_kaggle.py --profile full --slug face2anime-cyclegan-full-resume-2 \
-  --resume-kernel YOUR_KAGGLE_USERNAME/face2anime-cyclegan-full
+python submit_kaggle.py --prepare-only --owner YOUR_USERNAME --profile full
 ```
 
-The resume path verifies the archive hash and full configuration before loading.
-It rejects a different owner's checkpoint. Do not select a checkpoint using test
-images; epoch previews use training images, and testA is used after training.
+The helper embeds both adjacent Python modules, records their hashes, installs
+missing dependencies on Kaggle, and requests a private GPU notebook with Internet
+enabled. It uploads no credentials. All model training and evaluation in this
+workflow run on the Kaggle GPU.
 
-Download outputs to a directory outside the checkout:
+Complete-epoch checkpoints include networks, optimizers, mixed-precision scaler,
+replay pools, RNG states, settings, and dataset provenance. To resume the same
+planned experiment from your earlier output, use a new kernel slug:
 
 ```bash
-kaggle kernels output YOUR_KAGGLE_USERNAME/face2anime-cyclegan-full \
-  -p /workspace/.cycle-gan/downloaded-full
+python submit_kaggle.py --profile full --epochs 20 --slug face2anime-resume-2 \
+  --resume-kernel YOUR_USERNAME/earlier-20-epoch-run
 ```
 
-Inspect the executed notebook and `training_summary.json`, not just the process
-status. Full-schedule completion, finite losses, image counts, generated images,
-and saved checkpoint provenance must agree. Copy the full run's small JSON files,
-figures, and ten comparison pairs into `results/`; retain large checkpoints and
-all 898 generated test images in the versioned Kaggle output. Read all ten pairs
-and fill `qualitative_review.csv`, the five discussion answers, and the final
-report using those actual observations. Do not mark visual review complete from
-loss values or from the smoke run. Input/output PSNR and SSIM are inappropriate
-because no paired anime target exists.
+## Verify the new output
+
+```bash
+kaggle kernels output YOUR_USERNAME/face2anime-cyclegan-full -p /workspace/.cycle-gan/downloaded
+python verify_artifacts.py /workspace/.cycle-gan/downloaded/output
+```
+
+The check requires matching archive, image-content, checkpoint and KID hashes,
+complete batch counts, finite losses, ten distinct held-out names, and the saved
+figures. Inspect the executed cells and actual comparisons as well. A new visual
+review must describe the new model; old descriptions and reference KID values
+are never carried into a fresh Kaggle execution.

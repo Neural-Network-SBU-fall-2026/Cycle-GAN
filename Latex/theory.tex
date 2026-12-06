@@ -1,0 +1,243 @@
+% The cover and page design are reconstructed from the student's previous report PDF.
+% Build from the repository root with: make -C latex
+\documentclass[a4paper,11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=22mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,array,tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{TitleBlue}{HTML}{16324F}
+\definecolor{UniversityTeal}{HTML}{007F82}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=UniversityTeal,
+    citecolor=UniversityTeal,
+    urlcolor=UniversityTeal,
+    pdftitle={Face2Anime: CycleGAN Protocol and Theory},
+    pdfauthor={Sajjad Ranjbar Yazdi},
+    pdfsubject={Neural Networks, Fall 2026, Dr. Kheradpisheh},
+    pdfkeywords={Face2Anime, CycleGAN, unpaired translation, score matching}
+}
+\graphicspath{{../results/}}
+\setkeys{Gin}{keepaspectratio}
+\floatplacement{figure}{H}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\setlength{\emergencystretch}{2em}
+\captionsetup{font=normalsize,labelfont=normalfont}
+\captionsetup[table]{position=top,skip=6pt}
+
+\newcommand{\studentname}{Sajjad Ranjbar Yazdi}
+\newcommand{\studentid}{405522012}
+\newcommand{\instructorname}{Dr. Kheradpisheh}
+\newcommand{\reporttitle}{Unpaired Face-to-Anime Translation}
+\newcommand{\reportsubtitle}{CycleGAN protocol and theoretical analysis}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small \studentname\quad /\quad \studentid}
+\fancyhead[R]{\small CycleGAN on Face2Anime}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+
+\renewcommand{\reporttitle}{CycleGAN: Theory Answers}
+\renewcommand{\reportsubtitle}{Distribution learning, geometry, and score functions}
+\hypersetup{pdftitle={CycleGAN: Separate Theory Answers}}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries \reporttitle}\par\vspace{5mm}
+\studentname\quad /\quad \studentid\par Neural Networks --- Fall 2026\par\instructorname\par
+\end{center}
+\section{Project overview}
+The project learns an unpaired photo-to-anime mapping using the assignment's Face2Anime archive, two residual generators, two patch discriminators, and adversarial, cycle, and identity losses. The accompanying project report reviews the supplied execution record, its ten held-out comparisons, and its KID baseline. The implementation and Kaggle workflow preserve the original splits and record provenance. A new Kaggle run has not yet been executed in this environment. No additional VAE, super-resolution model, or score network is claimed.
+\section{Function approximation and distribution learning}
+
+In ordinary supervised regression, a dataset contains related input--target
+pairs $(x,y)$, and a function is fitted to reduce a loss such as
+$\mathbb E\|f(x)-y\|^2$. Under squared error and ideal optimization, the
+solution is the conditional mean $\mathbb E[y\mid x]$. An unpaired face
+photograph has no corresponding anime target in this assignment, so that
+regression objective cannot be constructed from the supplied data.
+
+CycleGAN instead tries to make the distribution of $G(a)$ resemble $p_B$,
+written $G_\#p_A\approx p_B$, while learning a reverse map. A discriminator
+checks distributional plausibility, and the cycle constraint restricts
+which maps are acceptable. This is still function learning, but the
+supervision is distributional rather than a known answer for every input.
+Matching distributions does not identify a unique semantic mapping: many
+invertible rearrangements can match both marginals. Cycle consistency helps
+retain recoverable information; it does not prove that the correct eyes,
+expression, identity, or pose have been preserved. The implemented generators
+are deterministic, so each photograph produces one output rather than a
+sample of all plausible anime renderings.
+
+\section{Could a VAE perform this task?}
+
+A VAE introduces latent variables $z$, an encoder $q_\phi(z\mid x)$, and a
+decoder $p_\theta(x\mid z)$. Its usual evidence lower bound is
+\[
+ \mathbb E_{q_\phi(z\mid x)}\log p_\theta(x\mid z)
+ -D_{\mathrm{KL}}(q_\phi(z\mid x)\Vert p(z)).
+\]
+Thus a VAE can learn face distributions and generate new images~\cite{vae}.
+For translation, one could use domain-conditioned encoders/decoders with
+shared content variables and separate style variables. Encoding a photograph
+and decoding its content with the anime-domain label gives a possible
+translation design. Reconstruction, shared-latent, or cycle constraints
+would be needed to encourage content agreement without paired examples.
+
+Training one ordinary VAE on the union of both domains does not by itself
+align photograph identity with anime identity. Likewise, replacing a decoder
+label is not a guarantee of content preservation. A simple Gaussian pixel
+likelihood can favour averages of uncertain details, producing blur. This
+is a limitation of that likelihood and objective, not a proof that every VAE
+must be blurry. A conditional or multimodal VAE could represent multiple
+styles per face, whereas this deterministic CycleGAN does not. No additional
+VAE was trained in the present work.
+
+\section{Why GANs, and why cycle consistency?}
+
+A discriminator supplies a learned measure of realism rather than relying
+only on a fixed pixel distance~\cite{gan}. This is useful when there are many
+plausible outputs and no paired reference. Adversarial training can favour
+sharp target-domain features, but creates an optimization game with
+instability, mode collapse, and sensitivity to the balance of generator and
+discriminator updates. It is an appropriate choice for this assignment,
+rather than a requirement for every image-translation method.
+
+One adversarial map can ignore its input while producing plausible anime
+faces. Requiring $F(G(a))\approx a$ makes such input-independent collapse
+harder, since different inputs should remain recoverable. The two cycle
+directions constrain both domains. They still permit undesirable solutions,
+including hiding information in high-frequency patterns. Qualitative
+inspection therefore remains necessary even with a small cycle loss.
+
+\section{A geometric view of the GAN game}
+
+A $128\times128$ RGB image is a point in $\mathbb R^{49152}$; a
+$256\times256$ source image has 196,608 coordinates. Realistic faces occupy
+a structured, much smaller part of this space. A generator maps a source
+face manifold into an output manifold. A discriminator learns a scalar
+field, or local patch fields in PatchGAN, that separates generated samples
+from real target samples. Backpropagation moves generator parameters so
+that the resulting image points move toward regions judged more realistic.
+Those parameter changes move many images together; they are not independent
+edits to each image coordinate.
+
+With disjoint supports, the original ideal GAN discriminator can separate
+the distributions almost perfectly, and some adversarial objectives give
+weak or unhelpful gradients. Least-squares losses alter the penalties but
+do not remove all instability or guarantee convergence. Cycle consistency
+adds a geometric constraint resembling approximate invertibility between
+the learned supports. Neither that constraint nor a local texture
+discriminator establishes a human notion of facial identity. A PatchGAN
+can reward convincing local eye or hair textures even while the global
+face layout is wrong.
+
+\section{Early DLSS and possible savings in this project}
+
+NVIDIA's DLSS is a neural image-reconstruction and upscaling technology.
+The existence of a neural upscaler does not establish that its training
+used an adversarial discriminator. The official SDK repository identifies
+DLSS and separately links NVIDIA Image Scaling, a spatial scaling and
+sharpening algorithm~\cite{dlss}. That README does not disclose the original
+DLSS training loss. Consequently, it is not evidence that early DLSS was a
+GAN, and this report does not present that historical claim as fact.
+Original DLSS architecture/training documentation would be needed to make
+a stronger claim about the exact early loss. In particular, GAN-based
+super-resolution research such as ESRGAN~\cite{esrgan} should not be renamed
+or described as proof of the proprietary DLSS training procedure.
+
+The transferable idea is to perform expensive translation at lower
+resolution and reconstruct a higher-resolution output afterward. The
+current model already processes $128\times128$ rather than the sample
+archive's reported $256\times256$ resolution, reducing spatial feature-map
+area by a factor of four. Actual training speedup is hardware- and
+architecture-dependent; it cannot be claimed to be exactly fourfold.
+
+A future super-resolution experiment could derive low/high-resolution
+pairs only from this archive's anime training images, train an upscaler,
+and apply it to generated $128\times128$ images. Its validation would use
+held-out anime images and account for the difference between downsampled
+real anime and generated anime. Upscaling cannot guarantee recovery of
+missing identity or detail, and adversarial sharpening can invent texture.
+No external super-resolution weights, extra dataset, or such additional
+experiment is included in this implementation.
+
+\section{Score functions and their relation to GANs}
+
+For a differentiable positive density $p$, its score is the vector field
+$s_p(x)=\nabla_x\log p(x)$. It describes a local direction of increasing
+log density; it is not a scalar image-quality score. With densities $p$
+and $q$ sharing support, an ideal scalar logistic GAN discriminator is
+\[
+ D^*(x)=\frac{p(x)}{p(x)+q(x)},\qquad
+ \nabla_x\operatorname{logit}D^*(x)=s_p(x)-s_q(x).
+\]
+Thus an ideal density-ratio discriminator is related to a difference of
+scores. This identity assumes the ideal discriminator and smooth,
+overlapping densities. A finite, imperfect patch discriminator optimized
+with least-squares losses is not literally an estimator of the full-image
+data score, and the identity should not be applied to its raw patch scores
+without those qualifications.
+
+Score matching learns a vector field using an objective related to
+$\mathbb E_p\|s_\theta(x)-s_p(x)\|^2$, which can be rewritten without
+evaluating the unknown score under appropriate regularity and boundary
+conditions~\cite{hyvarinen}. Denoising score matching instead corrupts data
+with Gaussian noise. Its conditional target is
+$-(\widetilde x-x)/\sigma^2$, and the learned field estimates the score of
+the noise-smoothed data density~\cite{vincent}. Noise-conditional score
+networks learn such fields over multiple noise scales~\cite{song}.
+This also addresses the difficulty of defining ordinary ambient-space
+scores on an ideal lower-dimensional image manifold.
+
+Both approaches learn distributional information, but they provide it in
+different forms. A GAN learns a sampler through an adversarial game;
+score-based methods learn density-gradient fields and use a sampling
+dynamics. The CycleGAN here uses the former. It does not train a score
+network or perform diffusion sampling.
+
+\begin{thebibliography}{99}
+\bibitem{anigan} B. Li et al. \emph{AniGAN: Style-Guided Generative Adversarial
+Networks for Unsupervised Anime Face Generation}. 2021.
+\url{https://arxiv.org/abs/2102.12593}; dataset project:
+\url{https://github.com/bing-li-ai/AniGAN}.
+\bibitem{cyclegan} J.-Y. Zhu et al. \emph{Unpaired Image-to-Image Translation
+using Cycle-Consistent Adversarial Networks}. ICCV, 2017.
+\url{https://arxiv.org/abs/1703.10593}.
+\bibitem{lsgan} X. Mao et al. \emph{Least Squares Generative Adversarial
+Networks}. ICCV, 2017. \url{https://arxiv.org/abs/1611.04076}.
+\bibitem{vae} D. P. Kingma and M. Welling. \emph{Auto-Encoding Variational
+Bayes}. ICLR, 2014. \url{https://arxiv.org/abs/1312.6114}.
+\bibitem{gan} I. Goodfellow et al. \emph{Generative Adversarial Nets}.
+NeurIPS, 2014. \url{https://arxiv.org/abs/1406.2661}.
+\bibitem{dlss} NVIDIA. \emph{DLSS SDK repository}, README, accessed
+6 December 2026. \url{https://github.com/NVIDIA/DLSS}.
+\bibitem{esrgan} X. Wang et al. \emph{ESRGAN: Enhanced Super-Resolution
+Generative Adversarial Networks}. ECCV Workshops, 2018.
+\url{https://arxiv.org/abs/1809.00219}.
+\bibitem{hyvarinen} A. Hyv\"arinen. \emph{Estimation of Non-Normalized
+Statistical Models by Score Matching}. JMLR 6, 2005, pp. 695--709.
+\bibitem{vincent} P. Vincent. \emph{A Connection Between Score Matching
+and Denoising Autoencoders}. Neural Computation 23(7), 2011.
+\bibitem{song} Y. Song and S. Ermon. \emph{Generative Modeling by
+Estimating Gradients of the Data Distribution}. NeurIPS, 2019.
+\url{https://github.com/ermongroup/ncsn}.
+\end{thebibliography}
+\end{document}
+
