@@ -503,6 +503,7 @@ def main():
                learning_rate=2e-4, betas=[0.5, 0.999], cycle_weight=10, identity_weight=5,
                artifact_schema=2, dataset_provenance=summary["provenance"],
                dataset_content_sha256=summary["content_sha256"],
+               checkpoint_sha256=sha256_file(args.out / "generators.pt"),
                implementation_sha256=sha256_file(Path(__file__)))
     (args.out / "run.json").write_text(json.dumps(run, indent=2) + "\n")
     print(json.dumps(run), flush=True)
