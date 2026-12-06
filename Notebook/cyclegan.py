@@ -8,6 +8,7 @@ import random
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from collections import Counter
@@ -24,22 +25,44 @@ from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
 from torchvision.transforms.functional import to_pil_image
 
-DATASET_URL = "https://drive.google.com/uc?id=1Exc6QumR2r0aFUtfHOdAgle4F4I9zwF3"
+DATASET_ID = "1Exc6QumR2r0aFUtfHOdAgle4F4I9zwF3"
+DATASET_URL = f"https://drive.google.com/uc?id={DATASET_ID}"
 SPLITS = ("trainA", "trainB", "testA", "testB")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 
 def image_files(root, split):
-    return sorted(p for p in (root / split).rglob("*") if p.is_file() and p.suffix.lower() in EXTENSIONS)
+    return sorted(p for p in (Path(root) / split).rglob("*") if p.is_file()
+                  and not p.name.startswith(".") and p.suffix.lower() in EXTENSIONS)
+
+
+def sha256_file(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def dataset_provenance(data):
+    path = Path(data) / "provenance.json"
+    if not path.is_file():
+        raise ValueError("Dataset provenance is missing; prepare the original archive in a fresh cache")
+    record = json.loads(path.read_text())
+    if record.get("source_id") != DATASET_ID or len(record.get("archive_sha256", "")) != 64:
+        raise ValueError("This cache is not identified as the assignment's original archive")
+    return record
 
 
 def prepare_data(work):
     """Extract only split images, normalizing directory case and rejecting unsafe paths."""
+    work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     data = work / "face2anime_cyclegan"
     # The paper reports 8,000 per training domain. Its public ZIP has 7,000.
     valid_counts = ((7000, 7000, 898, 898), (8000, 8000, 898, 898))
     if tuple(len(image_files(data, split)) for split in SPLITS) in valid_counts:
+        record = dataset_provenance(data)
+        archive = work / "face2anime.zip"
+        if archive.exists() and sha256_file(archive) != record["archive_sha256"]:
+            raise ValueError("The cached archive changed; choose a fresh cache")
         return data
     archive = work / "face2anime.zip"
     if not archive.is_file():
@@ -48,59 +71,76 @@ def prepare_data(work):
         except ModuleNotFoundError:
             subprocess.run([sys.executable, "-m", "pip", "install", "-q", "gdown"], check=True)
             import gdown
-        if not gdown.download(DATASET_URL, str(archive), quiet=True):
+        pending = archive.with_suffix(".download")
+        if not gdown.download(DATASET_URL, str(pending), quiet=False):
             raise RuntimeError("Could not download the official Face2Anime archive")
+        if not zipfile.is_zipfile(pending):
+            raise ValueError("The exact source returned a non-ZIP file")
+        pending.replace(archive)
+    provenance = dict(source_id=DATASET_ID, source_url=DATASET_URL,
+                      archive_sha256=sha256_file(archive), archive_bytes=archive.stat().st_size)
     canonical = {split.lower(): split for split in SPLITS}
-    temporary = work / "face2anime_extract"
-    temporary.mkdir(exist_ok=True)
-    seen = set()
-    with zipfile.ZipFile(archive) as source:
-        for member in source.infolist():
-            parts = Path(member.filename).parts
-            if member.is_dir() or Path(member.filename).suffix.lower() not in EXTENSIONS:
-                continue
-            if Path(member.filename).is_absolute() or ".." in parts:
-                raise ValueError(f"Unsafe archive path: {member.filename}")
-            split = next((canonical[p.lower()] for p in parts[:-1] if p.lower() in canonical), None)
-            if not split or "__MACOSX" in parts or parts[-1].startswith("."):
-                continue
-            dst = temporary / split / parts[-1]
-            if dst in seen:
-                raise ValueError(f"Duplicate image destination: {dst.name}")
-            seen.add(dst)
-            dst.parent.mkdir(exist_ok=True)
-            with source.open(member) as src, dst.open("wb") as target:
-                shutil.copyfileobj(src, target)
-    actual = tuple(len(image_files(temporary, split)) for split in SPLITS)
-    if actual not in valid_counts:
-        raise ValueError(f"Unexpected split counts in {SPLITS}: {actual}")
     if data.exists():
         raise ValueError(f"Existing split directory is incomplete: {data}")
-    temporary.rename(data)
+    with tempfile.TemporaryDirectory(prefix="face2anime-extract-", dir=work) as folder:
+        temporary = Path(folder) / "data"
+        seen = set()
+        with zipfile.ZipFile(archive) as source:
+            for member in source.infolist():
+                parts = Path(member.filename).parts
+                if member.is_dir() or Path(member.filename).suffix.lower() not in EXTENSIONS:
+                    continue
+                if Path(member.filename).is_absolute() or ".." in parts or "\\" in member.filename:
+                    raise ValueError(f"Unsafe archive path: {member.filename}")
+                split = next((canonical[p.lower()] for p in parts[:-1] if p.lower() in canonical), None)
+                if not split or "__MACOSX" in parts or parts[-1].startswith("."):
+                    continue
+                dst = temporary / split / parts[-1]
+                if dst in seen:
+                    raise ValueError(f"Duplicate image destination: {dst.name}")
+                seen.add(dst)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                with source.open(member) as src, dst.open("wb") as target:
+                    shutil.copyfileobj(src, target)
+        actual = tuple(len(image_files(temporary, split)) for split in SPLITS)
+        if actual not in valid_counts:
+            raise ValueError(f"Unexpected split counts in {SPLITS}: {actual}")
+        (temporary / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
+        temporary.rename(data)
     return data
 
 
 def inspect_data(data):
-    """Decode every file, record dimensions/modes, and check byte-identical split overlap."""
-    summary, hashes = {}, {}
+    """Decode every image and check byte- and pixel-identical train/test overlap."""
+    summary, hashes, pixels = {}, {}, {}
+    fingerprint = hashlib.sha256()
     for split in SPLITS:
         paths = image_files(data, split)
         dimensions, modes, failures = Counter(), Counter(), []
         hashes[split] = set()
+        pixels[split] = set()
         for path in paths:
             try:
                 raw = path.read_bytes()
-                hashes[split].add(hashlib.sha256(raw).digest())
+                digest = hashlib.sha256(raw).digest()
+                hashes[split].add(digest)
+                fingerprint.update(path.relative_to(data).as_posix().encode() + digest)
                 with Image.open(path) as image:
                     image.load()
                     dimensions[f"{image.width}x{image.height}"] += 1
                     modes[image.mode] += 1
+                    rgb = image.convert("RGB")
+                    pixels[split].add(hashlib.sha256(str(rgb.size).encode() + rgb.tobytes()).digest())
             except (OSError, ValueError) as error:
                 failures.append(f"{path.name}: {error}")
         summary[split] = dict(count=len(paths), dimensions=dict(dimensions), modes=dict(modes),
-                              unreadable=failures, unique_files=len(hashes[split]))
+                              unreadable=failures, unique_files=len(hashes[split]), unique_pixels=len(pixels[split]))
     train, test = hashes["trainA"] | hashes["trainB"], hashes["testA"] | hashes["testB"]
     summary["exact_train_test_overlap"] = len(train & test)
+    summary["pixel_train_test_overlap"] = len((pixels["trainA"] | pixels["trainB"]) &
+                                             (pixels["testA"] | pixels["testB"]))
+    summary["content_sha256"] = fingerprint.hexdigest()
+    summary["provenance"] = dataset_provenance(data)
     return summary
 
 
@@ -254,6 +294,8 @@ def plot_history(rows, output):
 
 
 def train(data, output, args, device):
+    if device.type != "cuda" or not Path("/kaggle/working").is_dir():
+        raise RuntimeError("Submit training to a Kaggle GPU; local CPU training is not this workflow")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     random.seed(args.seed)
@@ -272,12 +314,38 @@ def train(data, output, args, device):
     scaler = torch.amp.GradScaler("cuda", enabled=cuda)
     pool_a, pool_b = ReplayPool(args.pool), ReplayPool(args.pool)
     dataset = UnpairedImages(data, args.size, args.seed)
+    if len(dataset.photos) != len(dataset.anime):
+        raise ValueError("The published training domains must have equal image counts for a complete unpaired pass")
     history, totals = [], Counter()
     step, window_start = 0, 0
+    completed_epochs, previous_seconds = 0, 0.0
+    settings = {key: value for key, value in vars(args).items() if key not in {"work", "data", "out", "resume"}}
+    provenance = dataset_provenance(data)
+    if args.resume:
+        saved = torch.load(args.resume, map_location="cpu", weights_only=True)
+        if saved["settings"] != settings or saved["provenance"] != provenance:
+            raise ValueError("Resume settings or original archive differ")
+        for model, state in zip((g_ab, g_ba, d_a, d_b), saved["models"]):
+            model.load_state_dict(state)
+        optim_g.load_state_dict(saved["optim_g"]); optim_d.load_state_dict(saved["optim_d"])
+        scaler.load_state_dict(saved["scaler"])
+        pool_a.images = [x.to(device) for x in saved["pool_a"]]
+        pool_b.images = [x.to(device) for x in saved["pool_b"]]
+        random.setstate(saved["python_rng"]); torch.set_rng_state(saved["torch_rng"])
+        torch.cuda.set_rng_state_all(saved["cuda_rng"])
+        npstate = saved["numpy_rng"]
+        np.random.set_state((npstate[0], np.array(npstate[1], dtype=np.uint32), *npstate[2:]))
+        history, step = saved["history"], saved["steps"]
+        completed_epochs, previous_seconds = saved["completed_epochs"], saved["training_seconds"]
+        window_start = step
+        del saved
+    torch.cuda.synchronize(device)
     start = time.monotonic()
+    initial_step = step
+    initial_weight = next(g_ab.parameters()).detach().clone()
     keys = ("g_ab", "g_ba", "d_a", "d_b", "cycle_a", "cycle_b", "identity_a", "identity_b")
 
-    for epoch in range(1, args.epochs + 1):
+    for epoch in range(completed_epochs + 1, args.epochs + 1):
         dataset.set_epoch(epoch)
         loader = DataLoader(dataset, batch_size=args.batch, shuffle=True, num_workers=args.workers,
                             pin_memory=cuda, generator=torch.Generator().manual_seed(args.seed + epoch))
@@ -301,6 +369,8 @@ def train(data, output, args, device):
                 identity_a = nn.functional.l1_loss(g_ba(a), a)
                 identity_b = nn.functional.l1_loss(g_ab(b), b)
                 loss_g = g_adv_ab + g_adv_ba + 10 * (cycle_a + cycle_b) + 5 * (identity_a + identity_b)
+            if not torch.isfinite(loss_g):
+                raise FloatingPointError(f"Nonfinite generator loss at epoch {epoch}, step {index}")
             scaler.scale(loss_g / group_size).backward()
 
             d_a.requires_grad_(True)
@@ -308,6 +378,8 @@ def train(data, output, args, device):
             with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=cuda):
                 loss_da = (adversarial(d_a(a), True) + adversarial(d_a(pool_a.query(fake_a)), False)) / 2
                 loss_db = (adversarial(d_b(b), True) + adversarial(d_b(pool_b.query(fake_b)), False)) / 2
+            if not torch.isfinite(loss_da + loss_db):
+                raise FloatingPointError(f"Nonfinite discriminator loss at epoch {epoch}, step {index}")
             scaler.scale((loss_da + loss_db) / group_size).backward()
             if index == group_start + group_size:
                 scaler.step(optim_g)
@@ -322,26 +394,53 @@ def train(data, output, args, device):
             totals.update(dict(zip(keys, values)))
             step += 1
             if step % args.log_every == 0 or index == epoch_steps:
-                row = {"epoch": epoch, "step": step, "elapsed_s": round(time.monotonic() - start, 1)}
+                row = {"epoch": epoch, "step": step, "elapsed_s": round(previous_seconds + time.monotonic() - start, 1)}
                 row.update({name: totals[name] / (step - window_start) for name in keys})
                 history.append(row)
                 print(json.dumps(row), flush=True)
                 window_start = step
                 totals.clear()
 
+        torch.cuda.synchronize(device)
+        npstate = np.random.get_state()
+        state = dict(models=[m.state_dict() for m in (g_ab, g_ba, d_a, d_b)],
+                     optim_g=optim_g.state_dict(), optim_d=optim_d.state_dict(), scaler=scaler.state_dict(),
+                     pool_a=[x.cpu() for x in pool_a.images], pool_b=[x.cpu() for x in pool_b.images],
+                     python_rng=random.getstate(), torch_rng=torch.get_rng_state(),
+                     cuda_rng=torch.cuda.get_rng_state_all(),
+                     numpy_rng=(npstate[0], npstate[1].tolist(), *npstate[2:]), history=history,
+                     steps=step, completed_epochs=epoch, settings=settings, provenance=provenance,
+                     training_seconds=previous_seconds + time.monotonic() - start)
+        pending = output / "training-state.partial"
+        torch.save(state, pending); pending.replace(output / "training-state.pt")
+        with (output / "training-losses.csv").open("w", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=history[0].keys())
+            writer.writeheader(); writer.writerows(history)
+
     checkpoint = {"A_to_B": g_ab.state_dict(), "B_to_A": g_ba.state_dict(),
-                  "size": args.size, "width": args.width, "blocks": args.blocks, "steps": step}
+                  "size": args.size, "width": args.width, "blocks": args.blocks, "steps": step,
+                  "provenance": provenance, "settings": settings, "completed_epochs": args.epochs}
+    batches_per_epoch = (len(dataset) + args.batch - 1) // args.batch
+    expected_steps = args.epochs * min(batches_per_epoch, args.max_steps_per_epoch or batches_per_epoch)
+    if step != expected_steps:
+        raise RuntimeError("The completed batch count does not match the requested full epochs")
+    if step > initial_step and torch.equal(initial_weight, next(g_ab.parameters())):
+        raise RuntimeError("No generator update changed the weights")
+    if any(not torch.isfinite(p).all() for m in (g_ab, g_ba, d_a, d_b) for p in m.parameters()):
+        raise FloatingPointError("Nonfinite weights in the final checkpoint")
     torch.save(checkpoint, output / "generators.pt")
     with (output / "training-losses.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=history[0].keys())
         writer.writeheader()
         writer.writerows(history)
     plot_history(history, output / "training-losses.png")
-    return step, round(time.monotonic() - start, 1)
+    return step, round(previous_seconds + time.monotonic() - start, 1)
 
 
 def evaluate_checkpoint(checkpoint, data, output, seed, device):
     weights = torch.load(checkpoint, map_location=device, weights_only=True)
+    if "provenance" in weights and weights["provenance"] != dataset_provenance(data):
+        raise ValueError("The checkpoint and original dataset archive differ")
     model = generator(weights["width"], weights["blocks"]).to(device)
     model.load_state_dict(weights["A_to_B"])
     names = compare(model, data, weights["size"], seed, output / "held-out-comparisons.jpg")
@@ -353,7 +452,8 @@ def main():
     parser.add_argument("--work", type=Path, default=Path("/kaggle/temp/face2anime"))
     parser.add_argument("--data", type=Path, help="Reuse an already extracted dataset")
     parser.add_argument("--out", type=Path, default=Path("/kaggle/working"))
-    parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    parser.add_argument("--device", choices=("cuda",), default="cuda")
+    parser.add_argument("--resume", type=Path, help="Own matching training-state.pt from a previous Kaggle output")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch", type=int, default=1)
     parser.add_argument("--accumulate", type=int, default=1,
@@ -368,6 +468,8 @@ def main():
     parser.add_argument("--max-steps-per-epoch", type=int, default=0,
                         help="Use a positive value for a short test, or zero to train on the complete split")
     args = parser.parse_args()
+    if not Path("/kaggle/working").is_dir():
+        raise RuntimeError("Submit this experiment to Kaggle with a GPU accelerator")
     if min(args.epochs, args.batch, args.accumulate, args.width, args.blocks, args.log_every) < 1:
         parser.error("epochs, batch, accumulate, width, blocks, and log-every must be positive")
     if args.size < 32 or args.size % 4:
@@ -378,6 +480,8 @@ def main():
         raise RuntimeError("This run requires an enabled Kaggle GPU accelerator")
     device = torch.device(args.device)
     args.out.mkdir(parents=True, exist_ok=True)
+    if (args.out / "generators.pt").exists() and not args.resume:
+        raise ValueError("A completed checkpoint already exists; choose a fresh output directory")
     data = args.data or prepare_data(args.work)
     summary = inspect_data(data)
     print(json.dumps(summary), flush=True)
@@ -385,17 +489,21 @@ def main():
     for split in SPLITS:
         if not summary[split]["count"] or summary[split]["unreadable"]:
             raise ValueError(f"Empty or unreadable split: {split}")
-    if summary["exact_train_test_overlap"]:
-        raise ValueError("Exact duplicate files cross train/test splits")
+    if summary["exact_train_test_overlap"] or summary["pixel_train_test_overlap"]:
+        raise ValueError("Exact duplicate bytes or decoded RGB content cross train/test splits")
+    (args.out / "dataset-provenance.json").write_text(json.dumps(summary["provenance"], indent=2) + "\n")
     save_examples(data, args.out, args.seed)
     steps, elapsed = train(data, args.out, args, device)
     test_paths, checkpoint_steps = evaluate_checkpoint(args.out / "generators.pt", data, args.out, args.seed, device)
     if checkpoint_steps != steps:
         raise RuntimeError("Checkpoint step count does not match the completed run")
-    settings = {key: value for key, value in vars(args).items() if key not in {"work", "data", "out"}}
+    settings = {key: value for key, value in vars(args).items() if key not in {"work", "data", "out", "resume"}}
     run = dict(settings=settings, steps=steps, training_seconds=elapsed, test_paths=test_paths,
                torch_version=torch.__version__, gpu=torch.cuda.get_device_name(device) if device.type == "cuda" else None,
-               learning_rate=2e-4, betas=[0.5, 0.999], cycle_weight=10, identity_weight=5)
+               learning_rate=2e-4, betas=[0.5, 0.999], cycle_weight=10, identity_weight=5,
+               artifact_schema=2, dataset_provenance=summary["provenance"],
+               dataset_content_sha256=summary["content_sha256"],
+               implementation_sha256=sha256_file(Path(__file__)))
     (args.out / "run.json").write_text(json.dumps(run, indent=2) + "\n")
     print(json.dumps(run), flush=True)
 
